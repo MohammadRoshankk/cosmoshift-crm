@@ -26,7 +26,7 @@ import {
 
 // Remembers the agent's show/hide choice for the desktop contact panel
 // across reloads and sessions (device-scoped, like the theme prefs).
-const CONTACT_PANEL_STORAGE_KEY = "wacrm:inbox:contact-panel-open";
+const CONTACT_PANEL_STORAGE_KEY = "cosmoshift:inbox:contact-panel-open";
 
 // The width at which the contact panel fits beside the thread, matching the
 // `lg:` prefix on its wrapper below (Tailwind's `lg` is 64rem). Kept next to
@@ -271,7 +271,9 @@ function InboxPageInner() {
                     unread_count:
                       activeConversation?.id === newMsg.conversation_id
                         ? 0
-                        : c.unread_count + 1,
+                        : newMsg.sender_type === "customer"
+                          ? c.unread_count + 1
+                          : c.unread_count,
                   }
                 : c,
             ),

@@ -69,7 +69,7 @@ export class WacrmClient {
       throw new WacrmApiError(
         0,
         'network_error',
-        `Could not reach wacrm at ${this.baseUrl}: ${(err as Error).message}`,
+        `Could not reach WhatsApp CRM at ${this.baseUrl}: ${(err as Error).message}`,
       );
     }
 

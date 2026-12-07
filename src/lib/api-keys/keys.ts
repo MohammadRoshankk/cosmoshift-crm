@@ -22,7 +22,9 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 
 /** Secret prefix on every key. Part of the plaintext, not a secret. */
-export const API_KEY_PREFIX = 'wacrm_live_';
+export const API_KEY_PREFIX = 'cshift_live_';
+/** Legacy prefix kept for backward-compatible key lookup. */
+export const LEGACY_API_KEY_PREFIX = 'wacrm_live_';
 
 /**
  * Length of the non-secret display prefix stored in `key_prefix` and
@@ -74,7 +76,9 @@ export function hashApiKey(plaintext: string): string {
  */
 export function looksLikeApiKey(value: string): boolean {
   return (
-    value.startsWith(API_KEY_PREFIX) && value.length > API_KEY_PREFIX.length
+    (value.startsWith(API_KEY_PREFIX) && value.length > API_KEY_PREFIX.length) ||
+    (value.startsWith(LEGACY_API_KEY_PREFIX) &&
+      value.length > LEGACY_API_KEY_PREFIX.length)
   );
 }
 

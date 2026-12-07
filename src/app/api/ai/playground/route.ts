@@ -1,4 +1,6 @@
-import { NextResponse } from 'next/server'
+import { NextResponse, after } from 'next/server'
+import { supabaseAdmin } from '@/lib/ai/admin-client'
+import { logAiUsage } from '@/lib/ai/usage'
 import { requireRole, toErrorResponse } from '@/lib/auth/account'
 import { checkRateLimit, rateLimitResponse, RATE_LIMITS } from '@/lib/rate-limit'
 import { loadAiConfig } from '@/lib/ai/config'
@@ -87,7 +89,21 @@ export async function POST(request: Request) {
       knowledge,
     })
 
-    const { text, handoff } = await generateReply({ config, systemPrompt, messages })
+    const { text, handoff, usage } = await generateReply({ config, systemPrompt, messages })
+    after(async () => {
+      try {
+        await logAiUsage(supabaseAdmin(), {
+          accountId,
+          conversationId: null,
+          mode: 'playground',
+          provider: config.provider,
+          model: config.model,
+          usage,
+        })
+      } catch (logErr) {
+        console.error('[ai/playground] usage log skipped:', logErr)
+      }
+    })
     return NextResponse.json({ reply: text, handoff })
   } catch (err) {
     if (err instanceof AiError) {

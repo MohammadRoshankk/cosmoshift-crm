@@ -862,22 +862,39 @@ async function runStep(step: AutomationStep, args: ExecuteArgs): Promise<string>
       if (!args.contactId) throw new Error(tErr('needsContact', { step: 'assign_conversation' }))
       let agentId = cfg.agent_id
       if (cfg.mode === 'round_robin') {
-        // Pick any member of the account. The existing implementation
-        // only ever returned the automation's author; preserving that
-        // shape until a real round-robin algorithm replaces it.
-        const { data: profiles } = await db
-          .from('profiles')
-          .select('user_id')
-          .eq('account_id', args.automation.account_id)
-          .limit(1)
-        agentId = profiles?.[0]?.user_id
+        const [{ data: profiles }, { data: acc }] = await Promise.all([
+          db
+            .from('profiles')
+            .select('user_id, account_role')
+            .eq('account_id', args.automation.account_id)
+            .in('account_role', ['owner', 'admin', 'agent'])
+            .order('user_id', { ascending: true }),
+          db
+            .from('accounts')
+            .select('round_robin_cursor')
+            .eq('id', args.automation.account_id)
+            .maybeSingle(),
+        ])
+        const eligible = profiles ?? []
+        if (eligible.length > 0) {
+          const cursor = Number((acc as { round_robin_cursor?: number } | null)?.round_robin_cursor ?? 0)
+          agentId = eligible[cursor % eligible.length]?.user_id
+          await db
+            .from('accounts')
+            .update({ round_robin_cursor: (cursor + 1) % eligible.length })
+            .eq('id', args.automation.account_id)
+        }
       }
       if (!agentId) return 'no agent resolved'
-      await db
+      const convQuery = db
         .from('conversations')
         .update({ assigned_agent_id: agentId })
         .eq('account_id', args.automation.account_id)
-        .eq('contact_id', args.contactId)
+      if (args.context.conversation_id) {
+        await convQuery.eq('id', args.context.conversation_id)
+      } else {
+        await convQuery.eq('contact_id', args.contactId)
+      }
       return `assigned to ${agentId}`
     }
 
@@ -988,11 +1005,15 @@ async function runStep(step: AutomationStep, args: ExecuteArgs): Promise<string>
 
     case 'close_conversation': {
       if (!args.contactId) throw new Error(tErr('needsContact', { step: 'close_conversation' }))
-      await db
+      const closeQuery = db
         .from('conversations')
         .update({ status: 'closed', updated_at: new Date().toISOString() })
         .eq('account_id', args.automation.account_id)
-        .eq('contact_id', args.contactId)
+      if (args.context.conversation_id) {
+        await closeQuery.eq('id', args.context.conversation_id)
+      } else {
+        await closeQuery.eq('contact_id', args.contactId)
+      }
       return 'conversation closed'
     }
 
@@ -1239,4 +1260,118 @@ async function markPending(id: string, status: 'done' | 'failed' | 'expired') {
     .from('automation_pending_executions')
     .update({ status })
     .eq('id', id)
+}
+
+/**
+ * Evaluate active `time_based` automations whose schedule matches the current
+ * minute/day and hasn't fired yet in this window. Supports `HH:mm` daily
+ * schedules and 5-field cron expressions (`min hour dom mon dow` with `*`,
+ * exact numbers, or `*\/N` step syntax).
+ */
+export async function runDueTimeBasedAutomations(now = new Date()): Promise<number> {
+  const db = supabaseAdmin()
+  const { data: automations, error } = await db
+    .from('automations')
+    .select('*')
+    .eq('is_active', true)
+    .eq('trigger_type', 'time_based')
+
+  if (error || !automations || automations.length === 0) return 0
+
+  let triggered = 0
+  for (const raw of automations) {
+    const automation = raw as Automation & { last_cron_run_at?: string | null }
+    const cfg = (automation.trigger_config ?? {}) as {
+      schedule?: string
+      timezone?: string
+    }
+    const schedule = cfg.schedule?.trim()
+    if (!schedule) continue
+
+    const tz = cfg.timezone || 'UTC'
+    const lastRun = automation.last_cron_run_at
+      ? new Date(automation.last_cron_run_at)
+      : null
+    if (lastRun && now.getTime() - lastRun.getTime() < 55_000) continue
+
+    if (!matchesScheduleNow(schedule, tz, now)) continue
+
+    await db
+      .from('automations')
+      .update({ last_cron_run_at: now.toISOString() })
+      .eq('id', automation.id)
+
+    const { data: convs } = await db
+      .from('conversations')
+      .select('id, contact_id')
+      .eq('account_id', automation.account_id)
+      .neq('status', 'closed')
+      .limit(100)
+
+    for (const c of convs ?? []) {
+      await runAutomationsForTrigger({
+        accountId: automation.account_id,
+        triggerType: 'time_based',
+        contactId: c.contact_id as string,
+        context: { conversation_id: c.id as string },
+      })
+    }
+    triggered++
+  }
+  return triggered
+}
+
+function matchesScheduleNow(schedule: string, timezone: string, now: Date): boolean {
+  let parts: Intl.DateTimeFormatPart[]
+  try {
+    parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: timezone,
+      hour12: false,
+      minute: '2-digit',
+      hour: '2-digit',
+      day: '2-digit',
+      month: '2-digit',
+      weekday: 'short',
+    }).formatToParts(now)
+  } catch {
+    return false
+  }
+  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? ''
+  const minute = Number(get('minute'))
+  const hour = Number(get('hour')) % 24
+  const day = Number(get('day'))
+  const month = Number(get('month'))
+  const dowMap: Record<string, number> = {
+    Sun: 0,
+    Mon: 1,
+    Tue: 2,
+    Wed: 3,
+    Thu: 4,
+    Fri: 5,
+    Sat: 6,
+  }
+  const dow = dowMap[get('weekday')] ?? 0
+
+  if (/^\d{1,2}:\d{2}$/.test(schedule)) {
+    const [h, m] = schedule.split(':').map(Number)
+    return h === hour && m === minute
+  }
+
+  const fields = schedule.split(/\s+/)
+  if (fields.length !== 5) return false
+  const matchField = (expr: string, val: number) => {
+    if (expr === '*') return true
+    if (expr.startsWith('*/')) {
+      const step = Number(expr.slice(2))
+      return step > 0 && val % step === 0
+    }
+    return expr.split(',').some((part) => Number(part) === val)
+  }
+  return (
+    matchField(fields[0], minute) &&
+    matchField(fields[1], hour) &&
+    matchField(fields[2], day) &&
+    matchField(fields[3], month) &&
+    matchField(fields[4], dow)
+  )
 }

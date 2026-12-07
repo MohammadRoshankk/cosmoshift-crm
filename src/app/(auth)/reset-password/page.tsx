@@ -63,20 +63,20 @@ export default function ResetPasswordPage() {
       setError(t("passwordsMismatch"));
       return;
     }
-    // Same floor as /signup.
-    if (password.length < 6) {
+    if (password.length < 8) {
       setError(t("passwordTooShort"));
       return;
     }
 
     setSaving(true);
     const { error } = await supabase.auth.updateUser({ password });
-    setSaving(false);
-
     if (error) {
+      setSaving(false);
       setError(error.message);
       return;
     }
+    await fetch("/api/auth/complete-password-setup", { method: "POST" }).catch(() => {});
+    setSaving(false);
     setStatus("done");
   };
 

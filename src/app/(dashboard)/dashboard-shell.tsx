@@ -15,7 +15,7 @@ import { BrowserNotificationsListener } from "@/components/notifications/browser
 // client components can't export Next's metadata object.
 
 function DashboardShellInner({ children }: { children: React.ReactNode }) {
-  const { user, loading } = useAuth();
+  const { user, profile, account, loading, isPlatformAdmin, signOut } = useAuth();
   const router = useRouter();
   const t = useTranslations("DashboardShell");
 
@@ -27,8 +27,10 @@ function DashboardShellInner({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!loading && !user) {
       router.push("/login");
+    } else if (!loading && user && profile?.must_change_password) {
+      router.push("/reset-password?required=1");
     }
-  }, [user, loading, router]);
+  }, [user, profile?.must_change_password, loading, router]);
 
   if (loading) {
     return (
@@ -42,6 +44,62 @@ function DashboardShellInner({ children }: { children: React.ReactNode }) {
   }
 
   if (!user) return null;
+
+  const trialMsLeft =
+    account?.plan_type === "trial" && account.trial_ends_at
+      ? new Date(account.trial_ends_at).getTime() - Date.now()
+      : null;
+  const trialExpired = trialMsLeft !== null && trialMsLeft <= 0;
+  const trialDaysLeft =
+    trialMsLeft !== null && trialMsLeft > 0
+      ? Math.max(1, Math.ceil(trialMsLeft / 86_400_000))
+      : null;
+
+  if (account?.status === "suspended" && !isPlatformAdmin) {
+    return (
+      <div className="flex h-screen items-center justify-center bg-background px-4">
+        <div className="max-w-md rounded-xl border border-border bg-card p-6 text-center">
+          <h2 className="text-lg font-semibold text-foreground">
+            Workspace Suspended
+          </h2>
+          <p className="mt-2 text-sm text-muted-foreground">
+            This WhatsApp CRM workspace is currently suspended. Contact your
+            CosmoShift administrator to restore access.
+          </p>
+          <button
+            type="button"
+            onClick={() => void signOut()}
+            className="mt-4 inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+          >
+            Sign out
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (trialExpired && !isPlatformAdmin) {
+    return (
+      <div className="flex h-screen items-center justify-center bg-background px-4">
+        <div className="max-w-md rounded-xl border border-border bg-card p-6 text-center">
+          <h2 className="text-lg font-semibold text-foreground">
+            Free Trial Expired
+          </h2>
+          <p className="mt-2 text-sm text-muted-foreground">
+            Your WhatsApp CRM free trial has ended. Contact CosmoShift to
+            upgrade your workspace and restore full access.
+          </p>
+          <button
+            type="button"
+            onClick={() => void signOut()}
+            className="mt-4 inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+          >
+            Sign out
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="flex h-screen overflow-hidden bg-background">
@@ -59,6 +117,17 @@ function DashboardShellInner({ children }: { children: React.ReactNode }) {
           {/* Above every page: writes are being rejected and here's why.
               Renders nothing unless the account/role failed to resolve. */}
           <AccountAccessAlert />
+          {trialDaysLeft !== null && (
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-2 text-xs text-amber-200">
+              <span>
+                <strong>CosmoShift Free Trial:</strong> {trialDaysLeft}{" "}
+                {trialDaysLeft === 1 ? "day" : "days"} remaining
+              </span>
+              <span className="text-amber-200/80">
+                Contact CosmoShift to upgrade to a full plan
+              </span>
+            </div>
+          )}
           {children}
         </main>
       </div>

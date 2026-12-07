@@ -24,17 +24,21 @@ function truthy(value: string | undefined): boolean {
 }
 
 export function loadConfig(): Config {
-  const baseUrlRaw = process.env.WACRM_BASE_URL?.trim();
-  const apiKey = process.env.WACRM_API_KEY?.trim();
+  const baseUrlRaw =
+    process.env.COSMOSHIFT_BASE_URL?.trim() ||
+    process.env.WACRM_BASE_URL?.trim();
+  const apiKey =
+    process.env.COSMOSHIFT_API_KEY?.trim() ||
+    process.env.WACRM_API_KEY?.trim();
 
   const missing: string[] = [];
-  if (!baseUrlRaw) missing.push('WACRM_BASE_URL');
-  if (!apiKey) missing.push('WACRM_API_KEY');
+  if (!baseUrlRaw) missing.push('COSMOSHIFT_BASE_URL');
+  if (!apiKey) missing.push('COSMOSHIFT_API_KEY');
   if (missing.length > 0) {
     throw new Error(
       `Missing required environment variable(s): ${missing.join(', ')}. ` +
-        `Set WACRM_BASE_URL to your instance URL (e.g. https://crm.example.com) ` +
-        `and WACRM_API_KEY to a key from Settings → API keys.`,
+        `Set COSMOSHIFT_BASE_URL to your instance URL (e.g. https://crm.cosmoshift.com) ` +
+        `and COSMOSHIFT_API_KEY to a key from Settings → API keys.`,
     );
   }
 
@@ -42,16 +46,20 @@ export function loadConfig(): Config {
   const baseUrl = baseUrlRaw!.replace(/\/+$/, '');
   if (!/^https?:\/\//.test(baseUrl)) {
     throw new Error(
-      `WACRM_BASE_URL must start with http:// or https:// (got "${baseUrl}").`,
+      `COSMOSHIFT_BASE_URL must start with http:// or https:// (got "${baseUrl}").`,
     );
   }
 
-  const enableWrites = truthy(process.env.WACRM_ENABLE_WRITES);
-  const enableBroadcasts = truthy(process.env.WACRM_ENABLE_BROADCASTS);
+  const enableWrites =
+    truthy(process.env.COSMOSHIFT_ENABLE_WRITES) ||
+    truthy(process.env.WACRM_ENABLE_WRITES);
+  const enableBroadcasts =
+    truthy(process.env.COSMOSHIFT_ENABLE_BROADCASTS) ||
+    truthy(process.env.WACRM_ENABLE_BROADCASTS);
 
   if (enableBroadcasts && !enableWrites) {
     throw new Error(
-      'WACRM_ENABLE_BROADCASTS requires WACRM_ENABLE_WRITES to also be set.',
+      'COSMOSHIFT_ENABLE_BROADCASTS requires COSMOSHIFT_ENABLE_WRITES to also be set.',
     );
   }
 

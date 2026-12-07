@@ -152,7 +152,7 @@ export async function getCurrentAccount(): Promise<AccountContext> {
   // RLS, so it stays robust against cache staleness and older schemas.
   const { data: account, error: accountErr } = await supabase
     .from("accounts")
-    .select("id, name")
+    .select("id, name, status, plan_type, trial_ends_at")
     .eq("id", data.account_id)
     .maybeSingle();
 
@@ -164,6 +164,19 @@ export async function getCurrentAccount(): Promise<AccountContext> {
     // account_id points at no readable account row — orphaned profile
     // or an RLS gap. Same "can't scope this user" outcome as above.
     throw new ForbiddenError(t("notLinked"));
+  }
+  if ((account as { status?: string }).status === "suspended") {
+    throw new ForbiddenError("This workspace has been suspended by CosmoShift.");
+  }
+  const typedAcc = account as { plan_type?: string; trial_ends_at?: string | null };
+  if (
+    typedAcc.plan_type === "trial" &&
+    typedAcc.trial_ends_at &&
+    new Date(typedAcc.trial_ends_at).getTime() <= Date.now()
+  ) {
+    throw new ForbiddenError(
+      "Your WhatsApp CRM free trial has expired. Contact CosmoShift to upgrade.",
+    );
   }
 
   return {

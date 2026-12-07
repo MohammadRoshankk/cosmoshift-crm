@@ -1,8 +1,8 @@
-# wacrm — open-source WhatsApp CRM
+# WhatsApp CRM — by CosmoShift
 
-> Free, MIT-licensed, self-hosted CRM for WhatsApp® — shared inbox,
-> contacts, sales pipelines, broadcasts, and no-code automations on the
-> official WhatsApp Business API. Fork it, brand it, host it.
+> **WhatsApp CRM** by **CosmoShift** is a multi-tenant WhatsApp Business CRM platform — shared inbox, contacts, sales pipelines, broadcasts, no-code automations, visual flows, AI agents, and a CosmoShift Admin Console (`/admin`) for workspace & credential provisioning on the official WhatsApp Business Cloud API.
+
+*(Based on the MIT-licensed `wacrm` core; see [LICENSE](./LICENSE).)*
 
 **Website and docs: [wacrm.tech](https://wacrm.tech)** ·
 [Docs](https://wacrm.tech/docs) ·

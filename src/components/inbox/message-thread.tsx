@@ -291,32 +291,40 @@ export function MessageThread({
     };
   }, [profilesVersion]);
 
-  // 24-hour session timer
-  const sessionInfo = useMemo(() => {
-    if (!messages.length) return { expired: false, remaining: "" };
+  // 24-hour session timer (re-evaluated every 60s while mounted)
+  const [sessionTick, setSessionTick] = useState(0);
+  useEffect(() => {
+    const id = setInterval(() => setSessionTick((n) => n + 1), 60_000);
+    return () => clearInterval(id);
+  }, []);
 
-    // Find last customer message
+  const sessionInfo = useMemo(() => {
+    void sessionTick;
+    if (!messages.length) return { expired: true, remaining: tTimer("noCustomerMessages") };
+
     const lastCustomerMsg = [...messages]
       .reverse()
       .find((m) => m.sender_type === "customer");
 
     if (!lastCustomerMsg) return { expired: true, remaining: tTimer("noCustomerMessages") };
 
-    const hoursSince = differenceInHours(new Date(), new Date(lastCustomerMsg.created_at));
-    const expired = hoursSince >= 24;
+    const msLeft =
+      24 * 60 * 60 * 1000 -
+      (Date.now() - new Date(lastCustomerMsg.created_at).getTime());
 
-    if (expired) {
+    if (msLeft <= 0) {
       return { expired: true, remaining: tTimer("expired") };
     }
 
-    const hoursLeft = 24 - hoursSince;
+    const totalMinutes = Math.floor(msLeft / 60_000);
+    const hoursLeft = Math.floor(totalMinutes / 60);
     const remaining =
       hoursLeft >= 1
-        ? tTimer("xhRemaining", { hours: Math.floor(hoursLeft) })
-        : tTimer("xmRemaining", { minutes: Math.floor(hoursLeft * 60) });
+        ? tTimer("xhRemaining", { hours: hoursLeft })
+        : tTimer("xmRemaining", { minutes: Math.max(1, totalMinutes) });
 
-    return { expired, remaining };
-  }, [messages, tTimer]);
+    return { expired: false, remaining };
+  }, [messages, tTimer, sessionTick]);
 
   // Store latest callback in a ref so fetchMessages doesn't need to
   // depend on `onMessagesLoaded` — otherwise parent re-renders cause
@@ -1298,6 +1306,7 @@ export function MessageThread({
 
       {/* Composer */}
       <MessageComposer
+        key={conversation.id}
         conversationId={conversation.id}
         sessionExpired={sessionInfo.expired}
         onSend={handleSend}

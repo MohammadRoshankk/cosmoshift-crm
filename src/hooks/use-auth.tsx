@@ -35,6 +35,7 @@ interface Profile {
   beta_features: string[];
   account_id: string | null;
   account_role: AccountRole | null;
+  must_change_password: boolean;
 }
 
 interface AccountSummary {
@@ -43,6 +44,9 @@ interface AccountSummary {
   /** Default deal currency (ISO-4217). NOT NULL DEFAULT 'USD' in the
    *  DB (migration 021); narrowed to DEFAULT_CURRENCY when absent. */
   default_currency: string;
+  status: "active" | "suspended";
+  plan_type: "trial" | "paid";
+  trial_ends_at: string | null;
 }
 
 /**
@@ -130,6 +134,8 @@ interface AuthContextValue {
   canEditSettings: boolean;
   /** True if the caller can send messages and edit operational data (agent+). */
   canSendMessages: boolean;
+  /** True if the signed-in user is a CosmoShift platform administrator. */
+  isPlatformAdmin: boolean;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -152,6 +158,7 @@ interface ProfileRow {
   beta_features: string[] | null;
   account_id: string | null;
   account_role: string | null;
+  must_change_password?: boolean | null;
 }
 
 /**
@@ -172,6 +179,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // settles later. Callers that gate on `profile.*` need to know which
   // window they're in — see the type doc above.
   const [profileLoading, setProfileLoading] = useState(true);
+  const [isPlatformAdmin, setIsPlatformAdmin] = useState(false);
 
   // Tracks the user ID we've successfully initiated/completed fetching
   // a profile for. This prevents redundant re-fetches and toggling
@@ -192,7 +200,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const result = await supabase
           .from("profiles")
           .select(
-            "id, full_name, email, avatar_url, role, beta_features, account_id, account_role",
+            "id, full_name, email, avatar_url, role, beta_features, account_id, account_role, must_change_password",
           )
           .eq("user_id", userId)
           .maybeSingle();
@@ -239,7 +247,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             .from("accounts")
             // default_currency added in migration 021; narrowed to the
             // USD fallback below for older schemas where it reads null.
-            .select("id, name, default_currency")
+            .select("id, name, default_currency, status, plan_type, trial_ends_at")
             .eq("id", data.account_id)
             .maybeSingle();
           if (accountErr) {
@@ -254,6 +262,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               id: account.id,
               name: account.name,
               default_currency: account.default_currency ?? DEFAULT_CURRENCY,
+              status: account.status === "suspended" ? "suspended" : "active",
+              plan_type: account.plan_type === "trial" ? "trial" : "paid",
+              trial_ends_at: account.trial_ends_at ?? null,
             };
           }
         }
@@ -280,8 +291,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           beta_features: data.beta_features ?? [],
           account_id: data.account_id ?? null,
           account_role: accountRole,
+          must_change_password: Boolean(data.must_change_password),
         });
         setAccount(accountRow);
+        try {
+          const res = await fetch("/api/admin/me");
+          if (res.ok) {
+            const json = (await res.json()) as { isPlatformAdmin?: boolean };
+            setIsPlatformAdmin(Boolean(json.isPlatformAdmin));
+          }
+        } catch {
+          setIsPlatformAdmin(false);
+        }
         if (!data.account_id || !accountRole) {
           // The row exists but carries no tenancy. Migration 017 made
           // both columns NOT NULL for new signups, so this is a user
@@ -438,6 +459,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         defaultCurrency: account?.default_currency ?? DEFAULT_CURRENCY,
         accountStatus,
         accountStatusDetail: statusDetail,
+        isPlatformAdmin,
         ...derived,
       }}
     >
@@ -481,6 +503,7 @@ export function useAuth(): AuthContextValue {
       canManageMembers: false,
       canEditSettings: false,
       canSendMessages: false,
+      isPlatformAdmin: false,
     };
   }
   return ctx;

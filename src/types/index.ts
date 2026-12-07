@@ -45,6 +45,7 @@ export interface Profile {
    * `@/lib/auth/roles` rather than comparing this string directly.
    */
   account_role?: AccountRole;
+  must_change_password?: boolean;
   created_at: string;
 }
 
@@ -57,6 +58,12 @@ export interface Account {
   name: string;
   /** auth.users.id of the immutable owner. */
   owner_user_id: string;
+  status?: "active" | "suspended";
+  plan_type?: "trial" | "paid";
+  trial_started_at?: string | null;
+  trial_ends_at?: string | null;
+  max_seats?: number | null;
+  notes?: string | null;
   created_at: string;
   updated_at: string;
 }

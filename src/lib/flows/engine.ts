@@ -1106,7 +1106,8 @@ async function handleReplyForActiveRun(
   ) {
     const cfg = currentNode.config as unknown as CollectInputNodeConfig;
     const captured = message.text.trim();
-    if (captured.length > 0 && cfg.var_key && cfg.next_node_key) {
+    const valid = isCollectedInputValid(captured, cfg);
+    if (valid && captured.length > 0 && cfg.var_key && cfg.next_node_key) {
       const newVars = { ...run.vars, [cfg.var_key]: captured };
       if (!(await claimReplyTransition(db, run, cfg.next_node_key, { vars: newVars }))) {
         return lostReplyRace(db, run, currentNode.node_key);
@@ -1318,4 +1319,82 @@ async function startNewRun(
     flow_run_id: run.id,
     outcome: outcome.outcome === "advanced" ? "started" : outcome.outcome,
   };
+}
+
+function isCollectedInputValid(value: string, cfg: CollectInputNodeConfig): boolean {
+  if (!value) return false;
+  switch (cfg.validation) {
+    case "email":
+      return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+    case "phone":
+      return /^\+?[0-9\s\-()]{7,20}$/.test(value);
+    case "regex":
+      if (!cfg.regex) return true;
+      try {
+        return new RegExp(cfg.regex).test(value);
+      } catch {
+        return true;
+      }
+    case "any":
+    default:
+      return true;
+  }
+}
+
+/**
+ * Manually trigger an active `manual` flow for a specific contact/conversation.
+ */
+export async function triggerManualFlow(input: {
+  accountId: string;
+  flowId: string;
+  contactId: string;
+  conversationId: string;
+}): Promise<DispatchInboundResult> {
+  const db = supabaseAdmin();
+  const { data: flow } = await db
+    .from("flows")
+    .select("*")
+    .eq("id", input.flowId)
+    .eq("account_id", input.accountId)
+    .eq("status", "active")
+    .maybeSingle();
+
+  if (!flow) {
+    return { consumed: false, outcome: "no_match" };
+  }
+
+  const typedFlow = flow as FlowRow;
+  if (!typedFlow.entry_node_id) {
+    return { consumed: false, outcome: "no_match" };
+  }
+
+  const { data: nodeRows } = await db
+    .from("flow_nodes")
+    .select("*")
+    .eq("flow_id", typedFlow.id);
+
+  const nodes = new Map<string, FlowNodeRow>();
+  for (const row of (nodeRows ?? []) as FlowNodeRow[]) {
+    nodes.set(row.node_key, row);
+  }
+  if (!nodes.has(typedFlow.entry_node_id)) {
+    return { consumed: false, outcome: "no_match" };
+  }
+
+  return startNewRun(
+    db,
+    typedFlow,
+    {
+      accountId: input.accountId,
+      userId: typedFlow.user_id,
+      contactId: input.contactId,
+      conversationId: input.conversationId,
+      message: {
+        kind: "text",
+        text: "",
+        meta_message_id: `manual-${Date.now()}`,
+      },
+    },
+    nodes,
+  );
 }

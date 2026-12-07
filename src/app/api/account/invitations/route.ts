@@ -32,6 +32,7 @@ import {
   rateLimitResponse,
   RATE_LIMITS,
 } from "@/lib/rate-limit";
+import { isPlatformAdmin } from "@/lib/auth/platform-admin";
 import { getT } from "@/lib/i18n/translate";
 
 const t = getT("Api");
@@ -134,7 +135,7 @@ function getBaseUrl(request: Request): string {
       "[POST /api/account/invitations] could not derive base URL from request; falling back to marketing domain",
     );
   }
-  return "https://wacrm.tech";
+  return "https://cosmoshift.com";
 }
 
 const MAX_LABEL_LEN = 80;
@@ -170,6 +171,16 @@ export async function GET() {
 export async function POST(request: Request) {
   try {
     const ctx = await requireRole("admin");
+
+    if (!(await isPlatformAdmin(ctx.userId))) {
+      return NextResponse.json(
+        {
+          error:
+            "Only CosmoShift administrators can provision or invite new users.",
+        },
+        { status: 403 },
+      );
+    }
 
     // 30/min per user. The Members tab is a clicks-only UI so any
     // legitimate admin is far below this; the cap exists to keep
